@@ -40,7 +40,7 @@ This section outlines the technical design for storing and managing One-Time Pas
 
 -   **`RedisOtpRepository.java`**
     -   **Purpose**: The concrete implementation of the `OtpRepository` port, responsible for all interactions with the Redis datastore.
-    -   **Mechanism**: It uses Spring Data Redis's `RedisTemplate<String, Otp>` to perform operations. The `save(Otp otp)` method serializes the `Otp` object and, crucially, applies the configured TTL from `OtpConfigPort` to the Redis key. This delegates OTP expiration to Redis, ensuring efficient and automatic cleanup of expired tokens.
+    -   **Mechanism**: It leverages `RedisTemplate<String, Otp>` to serialize the `Otp` object into JSON for storage. During the `save` operation, it also applies the configured TTL (Time-To-Live) from `OtpConfigPort` to the Redis key. The sole purpose of this TTL is to act as an automatic **housekeeping** mechanism. It instructs Redis to autonomously delete the key after the duration has passed, ensuring the datastore remains clean and does not accumulate stale OTPs. This prevents memory leaks while delegating the cleanup task—but not the validation logic—to the infrastructure.
 
 #### OTP Configuration
 

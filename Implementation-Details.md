@@ -63,6 +63,66 @@ To store Java objects in Redis, they must be serialized.
 
 ---
 
+
 ### 4. Feature: Asynchronous Notifications (RabbitMQ)
 
-*(Details to be added)*
+To ensure the application remains responsive and resilient, notifications (such as sending an OTP via email) are handled asynchronously using a message broker. We use RabbitMQ for this purpose, which decouples the core application from the actual notification delivery system.
+
+This design provides several key benefits:
+-   **Responsiveness**: The user-facing API call (e.g., "request OTP") can return immediately after publishing a message, without waiting for the email to be sent.
+-   **Resilience**: If the downstream notification service is temporarily unavailable, messages are safely queued in RabbitMQ and will be processed once the service recovers.
+-   **Scalability**: The service that consumes these notification commands can be scaled independently of the main application.
+
+#### The Flow of a Notification
+
+The implementation follows the Hexagonal Architecture pattern, where the application core communicates through a port, which is implemented by an adapter that handles the specifics of RabbitMQ.
+
+1.  **The Port (`NotificationPort.java`)**
+    -   **Role**: An "Outgoing Port" defined within the application's core logic.
+    -   **Purpose**: To provide a simple, technology-agnostic contract for sending notifications. The use case layer depends only on this interface and has no knowledge of RabbitMQ or message queues.
+        ```java
+        public interface NotificationPort {
+            void sendOtpToUserEmail(@NonNull EmailAddress userEmail, @NonNull String otpValue);
+        }
+        ```
+
+2.  **The Primary Adapter (`NotificationAdapter.java`)**
+    -   **Role**: The main adapter that implements the `NotificationPort`.
+    -   **Purpose**: To bridge the gap between the business request (e.g., "send this OTP to this user") and the messaging infrastructure.
+    -   **Mechanism**: It takes the domain-level inputs, uses the `NotificationTemplateProvider` to construct the email body, and then assembles a `SendEmailNotificationCommand`. Finally, it delegates the actual act of publishing this command to the `NotificationCommandPublisher`. This keeps the adapter focused on orchestration rather than low-level broker interaction.
+
+3.  **The Message Publisher (`NotificationCommandPublisherAmqp.java`)**
+    -   **Role**: The infrastructure-specific adapter that communicates directly with RabbitMQ.
+    -   **Purpose**: Implements the `NotificationCommandPublisher` interface, abstracting away the details of the `RabbitTemplate`.
+    -   **Mechanism**: It uses Spring AMQP's `RabbitTemplate` to send the `SendEmailNotificationCommand` object to a specific exchange and routing key. These values are externalized in `application.yaml` and injected via `@Value` annotations, making the component configurable without code changes.
+
+4.  **The Command Message (`SendEmailNotificationCommand.java`)**
+    -   **Role**: The Data Transfer Object (DTO), representing the message contract.
+    -   **Purpose**: An immutable `record` that defines the precise structure of the message being sent to the RabbitMQ queue. This creates a clear, explicit contract between the publisher (this application) and any consumer service that will process the notification.
+        ```java
+        public record SendEmailNotificationCommand(
+                String recipientEmail,
+                String subject,
+                String htmlBody
+        ) {}
+        ```
+
+#### AMQP Configuration and Serialization
+
+-   **`AmqpConfiguration.java`**
+    -   **Purpose**: Configures the necessary Spring AMQP beans to enable communication with RabbitMQ.
+    -   **Key Beans**:
+        -   `TopicExchange`: Declares the RabbitMQ exchange where notification commands will be published. Using a topic exchange provides flexible routing capabilities for future needs.
+        -   `MessageConverter`: This bean is configured to use a `Jackson2JsonMessageConverter`. This is crucial because it automatically serializes the `SendEmailNotificationCommand` object into a **JSON string** before sending it to RabbitMQ. This makes messages language-agnostic and easily consumable by other microservices.
+
+-   **`application.yaml`**
+    -   **Purpose**: Externalizes all connection details and routing information for RabbitMQ, allowing the application to be deployed and reconfigured across different environments (dev, staging, prod) seamlessly.
+    ```yaml
+    app:
+      amqp:
+        publisher:
+          notifications:
+            otp:
+              exchange: notifications.commands.v1.exchange
+              routing-key: send.otp.email
+    ```

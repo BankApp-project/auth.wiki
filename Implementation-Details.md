@@ -6,10 +6,13 @@ This document provides a detailed overview of the project's architecture, design
 1.  [Core Architectural Principles](#1-core-architectural-principles)
 2.  [Configuration Strategy](#2-configuration-strategy)
 3.  [Feature: OTP Management](#3-feature-otp-management)
+    -   [The Validation Logic: A Two-Part Strategy](#the-validation-logic-a-two-part-strategy)
     -   [OTP Storage and Repository](#otp-storage-and-repository)
     -   [OTP Configuration](#otp-configuration)
     -   [Serialization and System Beans](#serialization-and-system-beans)
-4.  [Feature: Asynchronous Notifications (RabbitMQ)](#4-feature-asynchronous-notifications-rabbitmq) `(placeholder)`
+4.  [Feature: Asynchronous Notifications (RabbitMQ)](#4-feature-asynchronous-notifications-rabbitmq)
+    -   [The Flow of a Notification](#the-flow-of-a-notification)
+    -   [AMQP Configuration and Serialization](#amqp-configuration-and-serialization)
 
 ---
 

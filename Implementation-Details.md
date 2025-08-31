@@ -139,3 +139,22 @@ The implementation follows the Hexagonal Architecture pattern, where the applica
               exchange: notifications.commands.v1.exchange
               routing-key: send.otp.email
     ```
+
+---
+
+
+### 5. Feature: Passkey Authentication (WebAuthn)
+
+This section details the technical implementation of the FIDO2/WebAuthn (Passkey) authentication flow. This is a secure, passwordless authentication method based on public-key cryptography.
+
+#### Challenge Generation
+
+The first step in any WebAuthn ceremony (both registration and authentication) is for the server to generate a unique, random challenge.
+
+-   **`SecureRandomChallengeGenerator.java`**
+    -   **Purpose**: The concrete implementation of the `ChallengeGenerationPort`. This adapter is responsible for creating a cryptographically secure, time-bound challenge that the client (browser/authenticator) must sign.
+    -   **Mechanism**:
+        *   It generates a random `UUID` to act as a temporary session ID for the ceremony.
+        *   It uses `java.security.SecureRandom` to generate a random byte array of a configured length. This value is the core of the challenge and its unpredictability is critical for preventing replay attacks.
+        *   It calculates an expiration time by using the injectable `Clock` and adding a configured TTL from `ChallengeProperties`. This ensures that challenges are only valid for a short period.
+        *   These three pieces of data (session ID, random value, expiration) are combined into a `Challenge` domain object, which is then persisted and sent to the client.

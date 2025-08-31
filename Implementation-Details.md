@@ -6,7 +6,8 @@ This document provides a detailed overview of the project's architecture, design
 1.  [Core Architectural Principles](#1-core-architectural-principles)
 2.  [Configuration Strategy](#2-configuration-strategy)
 3.  [Feature: OTP Management](#3-feature-otp-management)
-    -   [The Validation Logic: A Two-Part Strategy](#the-validation-logic-a-two-part-strategy)
+    -   [OTP Generation](#otp-generation)
+    -   [OTP Hashing](#otp-hashing)
     -   [OTP Storage and Repository](#otp-storage-and-repository)
     -   [OTP Configuration](#otp-configuration)
     -   [Serialization and System Beans](#serialization-and-system-beans)
@@ -37,25 +38,34 @@ Configuration is managed centrally in `application.yaml` and loaded into the app
 
 ### 3. Feature: OTP Management
 
-This section outlines the technical design for storing and managing One-Time Passwords (OTPs). The core of this implementation is a Redis-based repository, chosen for its high performance and native support for key expiration (TTL).
+This section outlines the technical design for generating, securing, and storing One-Time Passwords (OTPs).
+
+#### OTP Generation
+
+-   **`SecureOtpNumberGenerator.java`**
+    -   **Purpose**: The concrete implementation of the `OtpGenerationPort`. This adapter is responsible for creating a cryptographically secure, numeric OTP of a configured length.
+    -   **Mechanism**: It leverages `java.security.SecureRandom` to ensure a high degree of randomness, which is critical for security. To guarantee the OTP has the correct number of digits (e.g., exactly 6 digits, not a number less than 100,000), it calculates a numerical range (a lower and upper bound) and generates a random number within that specific range. It also includes validation to prevent requests for excessively long or invalid OTP lengths.
+
+#### OTP Hashing
+
+-   **`BCryptHashingService.java`**
+    -   **Purpose**: The concrete implementation of the `HashingPort`. This adapter's role is to provide a secure, one-way hashing function for the raw OTP and a method to verify a raw OTP against its stored hash.
+    -   **Mechanism**: This component acts as an adapter over the robust Spring Security crypto module. It delegates the `hashSecurely` and `verify` operations directly to the configured `PasswordEncoder` bean (which uses BCrypt by default). This approach allows us to rely on a standard, battle-tested security library without embedding hashing logic directly into our domain.
 
 #### OTP Storage and Repository
 
 -   **`RedisOtpRepository.java`**
     -   **Purpose**: The concrete implementation of the `OtpRepository` port, responsible for all interactions with the Redis datastore.
-    -   **Mechanism**: It leverages `RedisTemplate<String, Otp>` to serialize the `Otp` object into JSON for storage. During the `save` operation, it also applies the configured TTL (Time-To-Live) from `OtpConfigPort` to the Redis key. The sole purpose of this TTL is to act as an automatic **housekeeping** mechanism. It instructs Redis to autonomously delete the key after the duration has passed, ensuring the datastore remains clean and does not accumulate stale OTPs. This prevents memory leaks while delegating the cleanup task—but not the validation logic—to the infrastructure.
+    -   **Mechanism**: It leverages `RedisTemplate<String, Otp>` to serialize the `Otp` object into JSON for storage. During the `save` operation, it applies the configured TTL (Time-To-Live) to the Redis key. The sole purpose of this TTL is to act as an automatic **housekeeping** mechanism. It instructs Redis to autonomously delete the key after the duration has passed, ensuring the datastore remains clean of stale OTPs.
 
 #### OTP Configuration
 
--   **`OtpProperties.java`**
-    -   **Purpose**: An immutable `record` that provides a type-safe representation of the OTP configuration defined in `application.yaml` under the `app.config.otp` prefix.
 -   **`OtpConfiguration.java`**
     -   **Purpose**: Acts as an adapter that implements the `OtpConfigPort` interface.
-    -   **Mechanism**: It decouples the `RedisOtpRepository` from the specific `OtpProperties` class, making the repository dependent on an abstraction (`OtpConfigPort`) rather than a concrete detail. It also injects the `Clock` bean to provide a consistent source of time.
+    -   **Mechanism**: It sources configuration from the type-safe `OtpProperties` record (which is loaded from `application.yaml`). This decouples the domain and other adapters from the specific configuration mechanism, making them dependent on an abstraction (`OtpConfigPort`) rather than a concrete detail. It also injects the `Clock` bean to provide a consistent source of time.
 
 #### Serialization and System Beans
 
-To store Java objects in Redis, they must be serialized.
 
 -   **`JSONConfiguration.java` & `OtpMixin`**
     -   **Purpose**: Configure object-to-JSON serialization for Redis.

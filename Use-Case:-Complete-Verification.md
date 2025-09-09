@@ -31,6 +31,7 @@ This use case relies on a set of interfaces (Ports) to interact with external sy
 
 *   **Ports**:
     *   `CredentialOptionsPort`: An outgoing port responsible for generating the complex server-side options for WebAuthn registration or authentication ceremonies.
+        *   [**View Technical Implementation Details**](https://github.com/BankApp-project/auth/wiki/Implementation-Details#passkey-options-generation-credentialoptionsservice--assemblers)
     *   `ChallengeGenerationPort`: An outgoing port used to create a cryptographically secure, time-bound challenge.
         *   [**View Technical Implementation Details**](https://github.com/BankApp-project/auth/wiki/Implementation-Details#challenge-generation-and-caching)
     *   `HashingPort`: An outgoing port for securely verifying the user-submitted OTP against its stored hash.

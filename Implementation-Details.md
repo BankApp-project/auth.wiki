@@ -14,6 +14,10 @@ This document provides a detailed overview of the project's architecture, design
 4.  [Feature: Asynchronous Notifications (RabbitMQ)](#4-feature-asynchronous-notifications-rabbitmq)
     -   [The Flow of a Notification](#the-flow-of-a-notification)
     -   [AMQP Configuration and Serialization](#amqp-configuration-and-serialization)
+5.  [Feature: Passkey Management and Authentication (WebAuthn)](#5-feature-passkey-management-and-authentication-webauthn)
+    -   [Challenge Generation and Caching](#challenge-generation-and-caching)
+    -   [User and Passkey Persistence](#user-and-passkey-persistence)
+
 
 ---
 
@@ -22,8 +26,24 @@ This document provides a detailed overview of the project's architecture, design
 The application is built following the **Hexagonal Architecture (Ports and Adapters)** pattern.
 
 -   **Core (Domain/Application Layers)**: Contains the pure business logic and rules. It has no knowledge of external technologies like databases or message queues.
--   **Ports**: These are interfaces defined within the core that dictate how the core interacts with the outside world. For example, `OtpRepository` and `OtpConfigPort` are ports.
--   **Adapters**: These are the concrete implementations of the ports. They "adapt" the specific technology to the needs of the core. `RedisOtpRepository` is an adapter that implements the `OtpRepository` port using Redis. This design allows us to swap out Redis for another database with minimal changes to the core business logic.
+-   **Ports**: Interfaces defined within the core that dictate how the core interacts with the outside world.
+-   **Adapters**: Concrete implementations of the ports that "adapt" a specific technology to the needs of the core.
+
+A key principle we enforce is the **strict separation of Domain and Persistence models**. The domain models (e.g., `Passkey`) are pure Java objects that represent business concepts. The persistence models (e.g., `JpaPasskey`) are JPA-annotated entities that represent the database schema. This separation is enforced by dedicated **Mapper** classes.
+
+```mermaid
+graph TD
+    A[Domain Layer: Use Case] --> B{{"Repository Port (Interface)"}}
+    B --> C[Infrastructure: Repository Adapter]
+    C --> D[Infrastructure: Mapper]
+    D --> E[Infrastructure: JPA Entity]
+    E <--> F[(PostgreSQL Database)]
+
+    style B fill:#f9f,stroke:#333,stroke-width:2px
+    style F fill:#cde,stroke:#333,stroke-width:2px
+```
+
+This ensures the business logic remains entirely independent of the database schema, allowing either to evolve without breaking the other.
 
 ---
 
@@ -142,19 +162,43 @@ The implementation follows the Hexagonal Architecture pattern, where the applica
 
 ---
 
+### 5. Feature: Passkey Management and Authentication (WebAuthn)
 
-### 5. Feature: Passkey Authentication (WebAuthn)
+This section details the full lifecycle of a FIDO2/WebAuthn (Passkey) ceremony, from the initial challenge generation and caching to the long-term persistence of user credentials.
 
-This section details the technical implementation of the FIDO2/WebAuthn (Passkey) authentication flow. This is a secure, passwordless authentication method based on public-key cryptography.
+#### Challenge Generation and Caching
 
-#### Challenge Generation
+The first step in any WebAuthn ceremony is for the server to generate a unique, random challenge. This challenge is then temporarily cached in Redis.
 
-The first step in any WebAuthn ceremony (both registration and authentication) is for the server to generate a unique, random challenge.
-
--   **`SecureRandomChallengeGenerator.java`**
-    -   **Purpose**: The concrete implementation of the `ChallengeGenerationPort`. This adapter is responsible for creating a cryptographically secure, time-bound challenge that the client (browser/authenticator) must sign.
+-   **Challenge Generation (`SecureRandomChallengeGenerator.java`)**
+    -   **Purpose**: The concrete implementation of the `ChallengeGenerationPort`. This adapter creates a cryptographically secure, time-bound challenge that the client must sign.
     -   **Mechanism**:
         *   It generates a random `UUID` to act as a temporary session ID for the ceremony.
-        *   It uses `java.security.SecureRandom` to generate a random byte array of a configured length. This value is the core of the challenge and its unpredictability is critical for preventing replay attacks.
-        *   It calculates an expiration time by using the injectable `Clock` and adding a configured TTL from `ChallengeProperties`. This ensures that challenges are only valid for a short period.
-        *   These three pieces of data (session ID, random value, expiration) are combined into a `Challenge` domain object, which is then persisted and sent to the client.
+        *   It uses `java.security.SecureRandom` to generate a random byte array, which is the core of the challenge. Its unpredictability is critical for preventing replay attacks.
+        *   It calculates an expiration time using an injectable `Clock` and a configured TTL, ensuring challenges are only valid for a short period.
+        *   These three pieces of data are combined into a `Challenge` domain object.
+
+-   **Challenge Caching (`RedisChallengeRepository.java`)**
+    -   **Purpose**: This adapter implements the `ChallengeRepository` port and manages the lifecycle of `Challenge` objects in Redis.
+    -   **Key Structure**: Challenges are stored using a structured key: `"challenge:<challengeId>"`. This provides a clean namespace and prevents key collisions.
+    -   **Dynamic TTL**: When saving a challenge, the adapter calculates the *exact* remaining lifetime of the challenge and sets it as the TTL in Redis. This is a robust approach that delegates the responsibility of cleanup to Redis, ensuring no stale data is left behind.
+
+#### User and Passkey Persistence
+
+We use PostgreSQL as our primary data store for persistent entities like users and passkeys, managed via Spring Data JPA. The implementation follows our core architectural principles, with a clear separation between domain models, persistence entities, and mappers.
+
+-   **User Persistence (`JpaUser.java`)**: A simple JPA entity representing a user in the `users` table. It stores the user's `id`, unique `email`, and an `enabled` flag.
+
+-   **Passkey Persistence (`JpaPasskey.java`)**: This is the core persistence entity representing a registered passkey in the `passkey` table.
+    -   **Core Authentication Fields**: Includes `id`, `userHandle`, `publicKey`, and `signCount`. The `signCount` is critical for preventing credential cloning attacks.
+    -   **Auditing Data**: The raw `attestationObject` and `attestationClientDataJSON` are stored but marked as `FetchType.LAZY`. This is a crucial performance optimization, as these potentially large fields are only needed for occasional audits, not regular authentications.
+
+-   **Registration DTO (`PasskeyRegistrationData.java`)**: An immutable Data Transfer Object implemented as a Java `record`. Its sole purpose is to carry the complete set of data from a successful registration ceremony to the repository layer for persistence.
+
+-   **Repository Adapter (`PostgresPasskeyRepository.java`)**: Implements the `PasskeyRepository` port.
+    -   Uses the `JpaToEntityPasskeyMapper` to convert database entities into domain models.
+    -   Provides an efficient `updateSignCount` method that leverages a custom `@Query`, which is a significant performance gain during authentication.
+
+-   **Mapper (`JpaToEntityPasskeyMapper.java`)**: This mapper is central to our decoupling strategy.
+    -   It provides a `toDomainPasskey(JpaPasskey)` method to map the rich JPA entity to the leaner `Passkey` domain model.
+    -   It intentionally **lacks** a full `toJpaPasskey(Passkey)` method. This is because the `Passkey` domain model does not contain all the required data (like attestation data) to construct a new, valid persistence entity. This design choice prevents incomplete or invalid data from being persisted.

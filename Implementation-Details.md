@@ -16,8 +16,8 @@ This document provides a detailed overview of the project's architecture, design
     -   [AMQP Configuration and Serialization](#amqp-configuration-and-serialization)
 5.  [Feature: Passkey Management and Authentication (WebAuthn)](#5-feature-passkey-management-and-authentication-webauthn)
     -   [Challenge Generation and Caching](#challenge-generation-and-caching)
-    -   [User and Passkey Persistence](#user-and-passkey-persistence)
     -   [Passkey Options Generation](#passkey-options-generation)
+    -   [User and Passkey Persistence](#user-and-passkey-persistence)
 
 
 ---
@@ -184,6 +184,23 @@ The first step in any WebAuthn ceremony is for the server to generate a unique, 
     -   **Key Structure**: Challenges are stored using a structured key: `"challenge:<challengeId>"`. This provides a clean namespace and prevents key collisions.
     -   **Dynamic TTL**: When saving a challenge, the adapter calculates the *exact* remaining lifetime of the challenge and sets it as the TTL in Redis. This is a robust approach that delegates the responsibility of cleanup to Redis, ensuring no stale data is left behind.
 
+#### Passkey Options Generation
+-   **Purpose**: This adapter implements the `CredentialOptionsPort`. It is designed as a **facade** that delegates the complex construction logic for WebAuthn options to specialized **assembler** classes.
+
+-   **Mechanism**:
+    *   **The Facade (`CredentialOptionsService`):**
+        *   A lightweight Spring `@Service` that is injected with `CredentialOptionsProperties` and the system `Clock`.
+        *   Its sole responsibility is to instantiate the appropriate assembler (`PasskeyCreationOptionsAssembler` or `PasskeyRequestOptionsAssembler`) and pass the necessary data to it. This keeps the service clean and focused on orchestration.
+
+    *   **The Assemblers (`Passkey...Assembler` classes):**
+        *   These are plain Java classes (not Spring components) that contain the detailed, low-level logic for building the WebAuthn options objects. This separation of concerns makes the construction logic easier to test and maintain.
+
+    *   **Key Implementation Details (within Assemblers):**
+        *   **Type-Safe Configuration**: The facade passes the `@ConfigurationProperties` record down to the assemblers, which use it to get the Relying Party ID (`rpId`) and `authMode`.
+        *   **Registration Options**: The `PasskeyCreationOptionsAssembler` constructs the `PublicKeyCredentialCreationOptions` object. It populates it with Relying Party info, user details (including the `userHandle`), the challenge, and a strict `AuthenticatorSelectionCriteria` that requires user verification (e.g., biometrics/PIN).
+        *   **Authentication Options**: The `PasskeyRequestOptionsAssembler` constructs the `PublicKeyCredentialRequestOptions`. It includes the challenge and, crucially, the `allowCredentials` list derived from the user's existing passkeys. This list hints to the browser which credentials are valid for this login attempt.
+        *   **Dynamic Timeout**: A key feature across both assemblers is the **dynamic timeout calculation**. The timeout for the ceremony is calculated based on the challenge's remaining lifetime (`Duration.between(now, challenge.expirationTime())`). This ensures the options sent to the client are always synchronized with the server's state.
+
 #### User and Passkey Persistence
 
 We use PostgreSQL as our primary data store for persistent entities like users and passkeys, managed via Spring Data JPA. The implementation follows our core architectural principles, with a clear separation between domain models, persistence entities, and mappers.
@@ -203,20 +220,3 @@ We use PostgreSQL as our primary data store for persistent entities like users a
 -   **Mapper (`JpaToEntityPasskeyMapper.java`)**: This mapper is central to our decoupling strategy.
     -   It provides a `toDomainPasskey(JpaPasskey)` method to map the rich JPA entity to the leaner `Passkey` domain model.
     -   It intentionally **lacks** a full `toJpaPasskey(Passkey)` method. This is because the `Passkey` domain model does not contain all the required data (like attestation data) to construct a new, valid persistence entity. This design choice prevents incomplete or invalid data from being persisted.
-
-#### Passkey Options Generation
--   **Purpose**: This adapter implements the `CredentialOptionsPort`. It is designed as a **facade** that delegates the complex construction logic for WebAuthn options to specialized **assembler** classes.
-
--   **Mechanism**:
-    *   **The Facade (`CredentialOptionsService`):**
-        *   A lightweight Spring `@Service` that is injected with `CredentialOptionsProperties` and the system `Clock`.
-        *   Its sole responsibility is to instantiate the appropriate assembler (`PasskeyCreationOptionsAssembler` or `PasskeyRequestOptionsAssembler`) and pass the necessary data to it. This keeps the service clean and focused on orchestration.
-
-    *   **The Assemblers (`Passkey...Assembler` classes):**
-        *   These are plain Java classes (not Spring components) that contain the detailed, low-level logic for building the WebAuthn options objects. This separation of concerns makes the construction logic easier to test and maintain.
-
-    *   **Key Implementation Details (within Assemblers):**
-        *   **Type-Safe Configuration**: The facade passes the `@ConfigurationProperties` record down to the assemblers, which use it to get the Relying Party ID (`rpId`) and `authMode`.
-        *   **Registration Options**: The `PasskeyCreationOptionsAssembler` constructs the `PublicKeyCredentialCreationOptions` object. It populates it with Relying Party info, user details (including the `userHandle`), the challenge, and a strict `AuthenticatorSelectionCriteria` that requires user verification (e.g., biometrics/PIN).
-        *   **Authentication Options**: The `PasskeyRequestOptionsAssembler` constructs the `PublicKeyCredentialRequestOptions`. It includes the challenge and, crucially, the `allowCredentials` list derived from the user's existing passkeys. This list hints to the browser which credentials are valid for this login attempt.
-        *   **Dynamic Timeout**: A key feature across both assemblers is the **dynamic timeout calculation**. The timeout for the ceremony is calculated based on the challenge's remaining lifetime (`Duration.between(now, challenge.expirationTime())`). This ensures the options sent to the client are always synchronized with the server's state.

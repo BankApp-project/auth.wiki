@@ -211,8 +211,6 @@ We use PostgreSQL as our primary data store for persistent entities like users a
     -   **Core Authentication Fields**: Includes `id`, `userHandle`, `publicKey`, and `signCount`. The `signCount` is critical for preventing credential cloning attacks.
     -   **Auditing Data**: The raw `attestationObject` and `attestationClientDataJSON` are stored but marked as `FetchType.LAZY`. This is a crucial performance optimization, as these potentially large fields are only needed for occasional audits, not regular authentications.
 
--   **Registration DTO (`PasskeyRegistrationData.java`)**: An immutable Data Transfer Object implemented as a Java `record`. Its sole purpose is to carry the complete set of data from a successful registration ceremony to the repository layer for persistence.
-
 -   **Repository Adapter (`PostgresPasskeyRepository.java`)**: Implements the `PasskeyRepository` port.
     -   Uses the `JpaToEntityPasskeyMapper` to convert database entities into domain models.
     -   Provides an efficient `updateSignCount` method that leverages a custom `@Query`, which is a significant performance gain during authentication.

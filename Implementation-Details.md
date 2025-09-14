@@ -1,9 +1,10 @@
+
 # **Implementation Details**
 
 This document provides a detailed overview of the project's architecture, design patterns, and the implementation of its core features.
 
 ### Table of Contents
-1.  [Core Architectural Principles](#1-core-architectural-principles)
+1.  [Core Architectural Principles](#1-core-architect-principles)
 2.  [Configuration Strategy](#2-configuration-strategy)
 3.  [Feature: OTP Management](#3-feature-otp-management)
     -   [OTP Generation](#otp-generation)
@@ -15,7 +16,7 @@ This document provides a detailed overview of the project's architecture, design
     -   [The Flow of a Notification](#the-flow-of-a-notification)
     -   [AMQP Configuration and Serialization](#amqp-configuration-and-serialization)
 5.  [Feature: Passkey Management and Authentication (WebAuthn)](#5-feature-passkey-management-and-authentication-webauthn)
-    -   [Challenge Generation and Caching](#challenge-generation-and-caching)
+    -   [Session and Challenge Management](#session-and-challenge-management)
     -   [Passkey Options Generation](#passkey-options-generation)
     -   [User and Passkey Persistence](#user-and-passkey-persistence)
 
@@ -167,22 +168,26 @@ The implementation follows the Hexagonal Architecture pattern, where the applica
 
 This section details the full lifecycle of a FIDO2/WebAuthn (Passkey) ceremony, from the initial challenge generation and caching to the long-term persistence of user credentials.
 
-#### Challenge Generation and Caching
+#### Session and Challenge Management
 
-The first step in any WebAuthn ceremony is for the server to generate a unique, random challenge. This challenge is then temporarily cached in Redis.
+The WebAuthn ceremony is inherently stateful. The server must generate a unique challenge, send it to the client, and then be able to retrieve that same challenge later to verify the client's response. To manage this state, we use a `Session` object that is temporarily stored in Redis.
 
--   **Challenge Generation (`SecureRandomChallengeGenerator.java`)**
-    -   **Purpose**: The concrete implementation of the `ChallengeGenerationPort`. This adapter creates a cryptographically secure, time-bound challenge that the client must sign.
-    -   **Mechanism**:
-        *   It generates a random `UUID` to act as a temporary session ID for the ceremony.
-        *   It uses `java.security.SecureRandom` to generate a random byte array, which is the core of the challenge. Its unpredictability is critical for preventing replay attacks.
-        *   It calculates an expiration time using an injectable `Clock` and a configured TTL, ensuring challenges are only valid for a short period.
-        *   These three pieces of data are combined into a `Challenge` domain object.
+-   **The `Session` Domain Object**:
+    -   This `record` is the central object for tracking the state of an in-progress WebAuthn ceremony.
+    -   It contains a `sessionId` (the cache key), the `challenge` object (with its payload and expiration), and optional context like the `userId`. It acts as a container for all the necessary server-side information.
 
--   **Challenge Caching (`RedisChallengeRepository.java`)**
-    -   **Purpose**: This adapter implements the `ChallengeRepository` port and manages the lifecycle of `Challenge` objects in Redis.
-    -   **Key Structure**: Challenges are stored using a structured key: `"challenge:<challengeId>"`. This provides a clean namespace and prevents key collisions.
-    -   **Dynamic TTL**: When saving a challenge, the adapter calculates the *exact* remaining lifetime of the challenge and sets it as the TTL in Redis. This is a robust approach that delegates the responsibility of cleanup to Redis, ensuring no stale data is left behind.
+-   **Session ID Generation (`SessionIdGenerator.java`)**:
+    -   **Purpose**: A dedicated adapter that implements the `SessionIdGenerationPort`. Its sole function is to generate a unique, high-performance identifier for each `Session`.
+    -   **Mechanism**: It generates a **UUIDv7**, a time-ordered UUID. This is a deliberate choice for performance; if sessions were ever persisted to a database, the time-based nature of UUIDv7 is highly efficient for indexing and lookups compared to random UUIDs (v4). It uses `SecureRandom` to ensure the ID is also unpredictable.
+
+-   **Challenge Generation (`SecureRandomChallengeGenerator.java`)**:
+    -   **Purpose**: Implements the `ChallengeGenerationPort`. This component is now focused on creating the `Challenge` value object, which is a *part* of the overall `Session`.
+    -   **Mechanism**: It uses `java.security.SecureRandom` to generate the cryptographically secure nonce (the byte array) required by the WebAuthn standard and calculates its expiration time using the injectable `Clock`.
+
+-   **Session Caching (`RedisSessionRepository.java`)**:
+    -   **Purpose**: An adapter implementing the `SessionRepository` port. It handles the persistence and retrieval of `Session` objects in Redis.
+    -   **Key Structure**: Sessions are stored using a structured key: `"session:<sessionId>"`.
+    -   **Dynamic TTL**: When saving a `Session`, the adapter reads the expiration time from the `challenge` inside it. It then calculates the exact remaining lifetime and sets that duration as the TTL on the Redis key. This delegates all cleanup responsibility to Redis, ensuring no stale sessions are left behind.
 
 #### Passkey Options Generation
 -   **Purpose**: This adapter implements the `CredentialOptionsPort`. It is designed as a **facade** that delegates the complex construction logic for WebAuthn options to specialized **assembler** classes.

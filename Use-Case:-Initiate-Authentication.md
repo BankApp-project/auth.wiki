@@ -23,3 +23,5 @@ This use case relies on a set of interfaces (Ports) to perform its function. The
         *   [**View Technical Implementation Details**](https://github.com/BankApp-project/auth/wiki/Implementation-Details#passkey-options-generation-credentialoptionsservice--assemblers)
     *   `ChallengeRepository`: A port for saving and retrieving temporary `Challenge` objects from the cache.
         *   [**View Technical Implementation Details**](https://github.com/BankApp-project/auth/wiki/Implementation-Details#challenge-generation-and-caching)
+    * `SessionIdGenerationPort`: For generating unique session identifiers.
+        *   [**View Technical Implementation Details**](https://github.com/BankApp-project/auth/wiki/Implementation-Details#challenge-generation-and-caching)

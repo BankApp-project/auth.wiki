@@ -29,5 +29,5 @@ This use case relies on a set of interfaces (Ports) and repositories to perform 
         *   [**View Technical Implementation Details**](https://github.com/BankApp-project/auth/wiki/Implementation-Details#passkey-verification)
     *   `TokenIssuingPort`: Responsible for creating and signing authentication tokens.
 *   **Repositories**:
-    *   `ChallengeRepository`: Manages the storage and retrieval of authentication challenges.
+    *   `SessionRepository`: Manages the storage and retrieval of authentication process related data.
     *   `CredentialRepository`: Manages the persistence of user passkey credentials, including loading them for verification and saving their updated state.

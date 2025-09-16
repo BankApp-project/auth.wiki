@@ -1,1 +1,0 @@
-It's place where templates lives :)

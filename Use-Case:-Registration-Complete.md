@@ -24,7 +24,8 @@ The `handle` method orchestrates the registration completion process through the
 This use case relies on a set of interfaces (Ports) and repositories to perform its function:
 
 *   **Ports**:
-    *   `WebAuthnPort`: An abstraction for the underlying FIDO2/WebAuthn library, responsible for validating the registration response.
+    * `PasskeyVerificationPort`: Handles WebAuthn credential registration and authentication verification with signature counter validation.
+        *   [**View Technical Implementation Details**](https://github.com/BankApp-project/auth/wiki/Implementation-Details#passkey-verification)
     *   `TokenIssuingPort`: Responsible for creating and signing authentication tokens.
 *   **Repositories**:
     *   `ChallengeRepository`: Manages the storage and retrieval of registration challenges.

@@ -60,10 +60,39 @@ Configuration is managed centrally in `application.yaml` and loaded into the app
 
 - **`application.yaml`**: The single source of truth for all environment-specific settings. It is organized using
   prefixes like `spring.*` for framework settings and `app.*` for custom application settings.
-- **`@ConfigurationProperties`**: We use this annotation with Java `record` types (e.g., `OtpProperties`) to create
+- **`@ConfigurationProperties`**: We use this annotation with Java `record` types (e.g., `OtpProperties`,
+  `RSAProperties`) to create
   immutable, type-safe configuration objects. This prevents configuration-related errors at runtime and makes the
   configuration easy to reason about.
 
+#### RSA Key Configuration
+
+The RSA key configuration system provides secure JWT signing and verification capabilities through Spring Boot 4's
+enhanced configuration properties and automatic PEM file conversion.
+
+- **`RSAProperties.java`**
+    - **Purpose**: Configuration record for JWT signing and verification using RSA key pairs
+    - **Location**: `infrastructure.crosscutting.config` package
+  - **Key Features**: Directly holds `RSAPublicKey` and `RSAPrivateKey` objects loaded from PEM files via Spring Boot's
+    automatic converters
+  - **Configuration**: Maps to `app.config.rsa-key` prefix in `application.yaml` with file paths:
+      - `public-key: classpath:certs/public.pem`
+      - `private-key: classpath:certs/private.pem`
+  - **Spring Boot 4 Enhancement**: Leverages built-in PEM file parsing - no manual Base64 encoding/decoding required
+  - **Validation**: Uses `@NotNull` annotations to ensure keys are present at startup
+
+- **`RSAConfiguration.java`**
+    - **Purpose**: Spring configuration class that exposes RSA keys as Spring beans for dependency injection
+    - **Location**: `infrastructure.crosscutting.config` package
+    - **Simplified Design**: Directly returns RSA keys from `RSAProperties` - no manual parsing logic needed
+    - **Spring Beans Provided**:
+        - `RSAPublicKey` - for JWT verification
+        - `RSAPrivateKey` - for JWT signing
+    - **Benefits**: Clean separation of configuration loading (handled by Spring Boot 4) from bean exposition
+
+#### OAuth2 Authorization Server Integration
+
+//placeholder, will get it after finishing impl of OAuth auth server
 ---
 
 ### 3. Feature: OTP Management

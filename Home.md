@@ -518,7 +518,7 @@ void shouldGenerateOtpWhenEmailIsValid() {
 #### Commit Guidelines
 
 - Use clear, descriptive commit messages
-- Follow conventional commits format:
+- Follow [conventional commits](https://www.conventionalcommits.org/en/v1.0.0/) format:
   ```
   feat: add credential list to authentication ceremony
   fix: resolve OTP validation timing attack
@@ -580,18 +580,9 @@ The notification service consumes OTP events from RabbitMQ and handles email del
 providers (like Resend) to send verification codes to users.
 
 **Integration Details:**
-- Consumes messages from `otp-notification-queue`
-- Processes `OtpNotification` events with email and OTP data
-- See the [Notification Integration Guide](Notification-Integration) for complete setup
 
-**Quick Start:**
-```bash
-# Use the example notification service
-cd docker
-cp .env.notification-service.example .env.notification-service
-# Add your Resend API key
-docker compose up notification-service
-```
+- Processes `EmailNotificationPayload` events with email and OTP data
+- See the [Notification Integration Guide](Notification-Integration) for complete setup
 
 ### Frontend Application
 
@@ -600,7 +591,6 @@ docker compose up notification-service
 The user-facing web interface built with vanilla JavaScript. Provides the UI for:
 - Email verification flow
 - WebAuthn registration and authentication
-- Session management
 
 **Live Demo:** [https://auth.bankapp.online/](https://auth.bankapp.online/)
 
@@ -639,7 +629,7 @@ See the [API Documentation](https://auth.bankapp.online/api) and [Configuration 
 
 This is a **demonstration project** showcasing modern authentication architecture and security practices. While the
 codebase follows production-quality standards and best practices, it requires additional hardening before deployment in
-a production banking environment.
+a production environment.
 
 **What's Complete:**
 - ✅ Full authentication flows (email verification, WebAuthn registration/login)
